@@ -207,7 +207,12 @@ func (d *db) DeleteTag(ctx context.Context, id uuid.UUID) error {
 	})
 }
 func (d *db) GetTag(ctx context.Context, id uuid.UUID) (*common.Tag, error) {
-	return scanTag(d.pg.QueryRowContext(ctx, `SELECT `+tagColumns+` FROM tags WHERE id=$1`, id))
+	tag, err := scanTag(d.pg.QueryRowContext(ctx, `SELECT `+tagColumns+` FROM tags WHERE id=$1`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, common.ErrTagNotFound
+	}
+
+	return tag, err
 }
 func (d *db) ListTags(ctx context.Context, name *string, categoryID *uuid.UUID) ([]common.Tag, error) {
 	prefix := ""

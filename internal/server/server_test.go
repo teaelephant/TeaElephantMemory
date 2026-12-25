@@ -14,6 +14,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	apiContentType            = "application/json"
+	websocketProtocol         = "graphql-transport-ws"
+	websocketInitMessage      = "connection_init"
+	websocketAcknowledgedType = "connection_ack"
+)
+
 func TestAppleAppSiteAssociationServesJSON(t *testing.T) {
 	t.Chdir(t.TempDir())
 
@@ -35,7 +42,7 @@ func TestAppleAppSiteAssociationServesJSON(t *testing.T) {
 	s.router.ServeHTTP(response, request)
 
 	require.Equal(t, http.StatusOK, response.Code)
-	require.Equal(t, "application/json", response.Header().Get("Content-Type"))
+	require.Equal(t, apiContentType, response.Header().Get("Content-Type"))
 	require.JSONEq(t, association, response.Body.String())
 }
 
@@ -43,7 +50,7 @@ func TestGraphQLWebsocketProtocolsAcceptCrossOriginClients(t *testing.T) {
 	t.Parallel()
 
 	const legacyProtocol = "graphql-ws"
-	for _, protocol := range []string{legacyProtocol, "graphql-transport-ws"} {
+	for _, protocol := range []string{legacyProtocol, websocketProtocol} {
 		t.Run(protocol, func(t *testing.T) {
 			t.Parallel()
 
@@ -73,7 +80,7 @@ func TestGraphQLWebsocketProtocolsAcceptCrossOriginClients(t *testing.T) {
 				ID      string            `json:"id,omitempty"`
 				Payload map[string]string `json:"payload,omitempty"`
 			}
-			require.NoError(t, wsjson.Write(ctx, conn, request{Type: "connection_init"}))
+			require.NoError(t, wsjson.Write(ctx, conn, request{Type: websocketInitMessage}))
 
 			var message struct {
 				Type    string `json:"type"`
@@ -82,7 +89,7 @@ func TestGraphQLWebsocketProtocolsAcceptCrossOriginClients(t *testing.T) {
 				} `json:"payload"`
 			}
 			require.NoError(t, wsjson.Read(ctx, conn, &message))
-			require.Equal(t, "connection_ack", message.Type)
+			require.Equal(t, websocketAcknowledgedType, message.Type)
 
 			messageType, responseType := "subscribe", "next"
 			if protocol == legacyProtocol {

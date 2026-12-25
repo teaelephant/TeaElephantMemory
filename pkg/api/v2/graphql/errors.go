@@ -6,9 +6,11 @@ import (
 	"errors"
 
 	"github.com/99designs/gqlgen/graphql"
+	"github.com/sirupsen/logrus"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 
 	"github.com/teaelephant/TeaElephantMemory/common"
+	authPkg "github.com/teaelephant/TeaElephantMemory/internal/auth"
 )
 
 // GQLErrorCode provides machine-readable codes for GraphQL errors returned to clients.
@@ -24,60 +26,100 @@ const (
 	ErrDeviceNotFound
 )
 
-const badUserInputCode = "BAD_USER_INPUT"
+const (
+	badUserInputCode = "BAD_USER_INPUT"
+	forbiddenCode    = "FORBIDDEN"
+	notFoundCode     = "NOT_FOUND"
+	unsupportedCode  = "UNSUPPORTED"
 
-var errorsMap = map[error]GQLErrorCode{
-	common.ErrQRRecordNotExist:   ErrQRRecordNotExist,
-	common.ErrExpiredToken:       ErrExpiredToken,
-	common.ErrInvalidToken:       ErrInvalidToken,
-	common.ErrUserNotFound:       ErrUserNotFound,
-	common.ErrCollectionNotFound: ErrCollectionNotFound,
-	common.ErrDeviceNotFound:     ErrDeviceNotFound,
+	internalErrorCode    = "INTERNAL_SERVER_ERROR"
+	internalErrorMessage = "internal server error"
+
+	codeExtension = "code"
+)
+
+// domainErrors lists the errors whose messages are written for clients. Anything else is internal.
+// A nil code keeps errors that clients have always received without one.
+var domainErrors = []struct {
+	err  error
+	code any
+}{
+	{common.ErrUnauthorized, "UNAUTHENTICATED"},
+	{common.ErrNotAdmin, forbiddenCode},
+	{common.ErrTeaRatingIneligible, forbiddenCode},
+	{common.ErrCatalogueConflict, "CONFLICT"},
+	{common.ErrIdempotencyConflict, "IDEMPOTENCY_CONFLICT"},
+	{common.ErrTeaMergePreviewConflict, "PREVIEW_CONFLICT"},
+	{common.ErrTeaMergeBlocked, "MERGE_BLOCKED"},
+	{common.ErrTeaMergeUnavailable, unsupportedCode},
+	{common.ErrTeaRatingsUnavailable, unsupportedCode},
+	{common.ErrInvalidTeaMerge, badUserInputCode},
+	{common.ErrInvalidTeaRating, badUserInputCode},
+	{common.ErrInvalidCatalogueOperation, badUserInputCode},
+	{common.ErrInvalidTeaImage, badUserInputCode},
+	{common.ErrTeaImageLimit, badUserInputCode},
+	{common.ErrTeaImageNotFound, notFoundCode},
+	{common.ErrTeaNotFound, notFoundCode},
+	{common.ErrTagNotFound, notFoundCode},
+	{common.ErrQRRecordNotExist, ErrQRRecordNotExist},
+	{common.ErrExpiredToken, ErrExpiredToken},
+	{common.ErrInvalidToken, ErrInvalidToken},
+	{common.ErrUserNotFound, ErrUserNotFound},
+	{common.ErrCollectionNotFound, ErrCollectionNotFound},
+	{common.ErrDeviceNotFound, ErrDeviceNotFound},
+	{authPkg.ErrAppleAuth, nil},
+	{errCatalogueReceiptsUnavailable, nil},
 }
 
+// castGQLError converts an error into the form sent to clients. Unrecognized errors can carry
+// storage or upstream details, so clients get a generic message and the original is logged.
 func castGQLError(ctx context.Context, err error) error {
-	extensions := map[string]interface{}{}
+	// A nested resolver has already decided what the client sees and logged the original.
+	var presented *gqlerror.Error
+	if errors.As(err, &presented) {
+		return presented
+	}
 
-	// Standardize auth-related error codes for clients
-	if errors.Is(err, common.ErrUnauthorized) {
-		extensions["code"] = "UNAUTHENTICATED"
-	} else if errors.Is(err, common.ErrNotAdmin) || errors.Is(err, common.ErrTeaRatingIneligible) {
-		extensions["code"] = "FORBIDDEN"
-	} else if errors.Is(err, common.ErrCatalogueConflict) {
-		extensions["code"] = "CONFLICT"
+	path := graphql.GetPath(ctx)
+
+	extensions, known := domainErrorExtensions(err)
+	if !known {
+		logrus.WithError(err).WithField("path", path.String()).Error("graphql: internal error")
+
+		return &gqlerror.Error{
+			Message:    internalErrorMessage,
+			Path:       path,
+			Extensions: map[string]any{codeExtension: internalErrorCode},
+		}
+	}
+
+	return &gqlerror.Error{Message: err.Error(), Path: path, Extensions: extensions}
+}
+
+// domainErrorExtensions returns the machine-readable details of a domain error and whether err is one.
+func domainErrorExtensions(err error) (map[string]any, bool) {
+	for _, known := range domainErrors {
+		if !errors.Is(err, known.err) {
+			continue
+		}
+
+		extensions := map[string]any{}
+		if known.code != nil {
+			extensions[codeExtension] = known.code
+		}
 
 		var conflict *common.CatalogueConflictError
 		if errors.As(err, &conflict) {
 			extensions["currentRevision"] = conflict.CurrentRevision
 		}
-	} else if errors.Is(err, common.ErrIdempotencyConflict) {
-		extensions["code"] = "IDEMPOTENCY_CONFLICT"
-	} else if errors.Is(err, common.ErrTeaMergePreviewConflict) {
-		extensions["code"] = "PREVIEW_CONFLICT"
-	} else if errors.Is(err, common.ErrTeaMergeBlocked) {
-		extensions["code"] = "MERGE_BLOCKED"
 
 		var blocked *common.TeaMergeBlockedError
 		if errors.As(err, &blocked) {
 			extensions["blockers"] = blocked.Blockers
 		}
-	} else if errors.Is(err, common.ErrTeaMergeUnavailable) || errors.Is(err, common.ErrTeaRatingsUnavailable) {
-		extensions["code"] = "UNSUPPORTED"
-	} else if errors.Is(err, common.ErrInvalidTeaMerge) || errors.Is(err, common.ErrInvalidTeaRating) {
-		extensions["code"] = badUserInputCode
-	} else if errors.Is(err, common.ErrInvalidCatalogueOperation) {
-		extensions["code"] = badUserInputCode
-	} else if errors.Is(err, common.ErrInvalidTeaImage) || errors.Is(err, common.ErrTeaImageLimit) {
-		extensions["code"] = badUserInputCode
-	} else if errors.Is(err, common.ErrTeaImageNotFound) || errors.Is(err, common.ErrTeaNotFound) || errors.Is(err, common.ErrTagNotFound) {
-		extensions["code"] = "NOT_FOUND"
-	} else if code, ok := errorsMap[err]; ok {
-		extensions["code"] = code
+
+		return extensions, true
 	}
 
-	return &gqlerror.Error{
-		Message:    err.Error(),
-		Path:       graphql.GetPath(ctx),
-		Extensions: extensions,
-	}
+	return nil, false
 }

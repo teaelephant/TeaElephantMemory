@@ -17,12 +17,16 @@ import (
 	"github.com/teaelephant/TeaElephantMemory/pkg/api/v2/common"
 	"github.com/teaelephant/TeaElephantMemory/pkg/api/v2/graphql/generated"
 	model "github.com/teaelephant/TeaElephantMemory/pkg/api/v2/models"
-	"github.com/vektah/gqlparser/v2/gqlerror"
 )
 
 // Records is the resolver for the records field.
 func (r *collectionResolver) Records(ctx context.Context, obj *model.Collection) ([]*model.QRRecord, error) {
-	return r.ListRecords(ctx, uuid.UUID(obj.ID), uuid.UUID(obj.UserID))
+	records, err := r.ListRecords(ctx, uuid.UUID(obj.ID), uuid.UUID(obj.UserID))
+	if err != nil {
+		return nil, castGQLError(ctx, err)
+	}
+
+	return records, nil
 }
 
 // SetTeaRating is the resolver for the setTeaRating field.
@@ -39,11 +43,11 @@ func (r *mutationResolver) ClearTeaRating(ctx context.Context, teaID common.ID) 
 func (r *mutationResolver) AuthApple(ctx context.Context, appleCode string, deviceID common.ID) (*model.Session, error) {
 	session, err := r.Auth(ctx, appleCode)
 	if err != nil {
-		return nil, gqlerror.Wrap(err)
+		return nil, castGQLError(ctx, err)
 	}
 
 	if err = r.BindDevice(ctx, session.User.ID, uuid.UUID(deviceID)); err != nil {
-		return nil, err
+		return nil, castGQLError(ctx, err)
 	}
 
 	return &model.Session{
@@ -916,12 +920,22 @@ func (r *subscriptionResolver) OnCreateTagCategory(ctx context.Context) (<-chan 
 
 // OnUpdateTagCategory is the resolver for the onUpdateTagCategory field.
 func (r *subscriptionResolver) OnUpdateTagCategory(ctx context.Context) (<-chan *model.TagCategory, error) {
-	return r.SubscribeOnUpdateCategory(ctx)
+	ch, err := r.SubscribeOnUpdateCategory(ctx)
+	if err != nil {
+		return nil, castGQLError(ctx, err)
+	}
+
+	return ch, nil
 }
 
 // OnDeleteTagCategory is the resolver for the onDeleteTagCategory field.
 func (r *subscriptionResolver) OnDeleteTagCategory(ctx context.Context) (<-chan common.ID, error) {
-	return r.SubscribeOnDeleteCategory(ctx)
+	ch, err := r.SubscribeOnDeleteCategory(ctx)
+	if err != nil {
+		return nil, castGQLError(ctx, err)
+	}
+
+	return ch, nil
 }
 
 // OnCreateTag is the resolver for the onCreateTag field.
