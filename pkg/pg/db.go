@@ -152,6 +152,9 @@ func (d *db) Collections(ctx context.Context, userID uuid.UUID) ([]*common.Colle
 
 func (d *db) Collection(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*common.Collection, error) {
 	col, err := d.queries.GetCollection(ctx, id, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, common.ErrCollectionNotFound
+	}
 	if err != nil {
 		return nil, fmt.Errorf("get collection: %w", err)
 	}

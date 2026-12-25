@@ -461,7 +461,7 @@ func (r *mutationResolver) UpdateTea(ctx context.Context, id common.ID, tea mode
 
 **Current error handling:**
 
-HTTP middleware validates the signed user/admin JWT and sets the corresponding context. Invalid JWTs add `UNAUTHENTICATED`. Resolver `RequireAdmin` returns `ErrNotAdmin` for a valid regular user, or `ErrUnauthorized` without an authenticated principal. `castGQLError` maps those to `FORBIDDEN` and `UNAUTHENTICATED`, respectively, as GraphQL errors in the HTTP response. A refused catalogue action runs before storage writes and must not clear a valid user's session.
+HTTP middleware validates the signed user/admin JWT and sets the corresponding context. Invalid JWTs add `UNAUTHENTICATED`. Resolver `RequireAdmin` returns `ErrNotAdmin` for a valid regular user, or `ErrUnauthorized` without an authenticated principal. `castGQLError` maps those to `FORBIDDEN` and `UNAUTHENTICATED`, respectively, as GraphQL errors in the HTTP response. An error that `castGQLError` does not recognize is logged on the server, and the client receives only `internal server error` with code `INTERNAL_SERVER_ERROR`. A refused catalogue action runs before storage writes and must not clear a valid user's session.
 
 A valid user attempting shared catalogue administration receives, for example:
 
