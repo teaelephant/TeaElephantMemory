@@ -25,7 +25,7 @@ The verified rights, compatibility constraints and rollout boundary are recorded
 
 ## Requirements
 
-- Go 1.27.2 or newer, as specified in `go.mod`
+- Go 1.27.5 or newer, as specified in `go.mod`
 - PostgreSQL; the local Compose setup uses PostgreSQL 18.6
 - Apple authentication/APNs credentials and an admin verification public key
 - OpenAI and OpenWeather API credentials for the corresponding features

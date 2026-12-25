@@ -2,7 +2,7 @@
 
 ## Build and configuration
 
-- Use Go 1.27.2 or newer, matching `go.mod`.
+- Use Go 1.27.5 or newer, matching `go.mod`.
 - PostgreSQL is the only storage engine. Startup requires `PG_DSN` and verifies
   the database connection before serving requests.
 - Storage is implemented by `pkg/pg`, with query helpers in `pkg/pgstore`.
