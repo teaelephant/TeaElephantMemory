@@ -1,7 +1,7 @@
 GO ?= go
 BIN_DIR ?= $(CURDIR)/bin
-GOLANGCI_LINT_VERSION := v2.14.0
-SQLC_VERSION := v1.31.1
+GOLANGCI_LINT_VERSION := v2.16.0
+SQLC_VERSION := v1.32.0
 
 .PHONY: tools generate test lint
 
