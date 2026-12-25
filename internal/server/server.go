@@ -27,6 +27,11 @@ const (
 	v2QueryPath               = "/v2/query"
 	staticIndexPath           = "./static/index.html"
 	responseContentTypeHeader = "Content-Type"
+
+	readHeaderTimeout = 10 * time.Second
+	// idleTimeout exceeds the usual 60-90 seconds of reverse proxies, so the proxy closes first
+	// and never reuses a connection that this server is closing.
+	idleTimeout = 2 * time.Minute
 )
 
 // Server aggregates the GraphQL resolvers, router, middlewares and ws init logic.
@@ -45,15 +50,26 @@ type Middleware func(handler http.Handler) http.Handler
 func (s *Server) Run() error {
 	http.Handle("/", s.router)
 
-	originsOk := handlers.AllowedOrigins([]string{"*"})
-
 	logrus.Info("server start on port 8080")
 
-	if err := http.ListenAndServe(":8080", handlers.CORS(originsOk)(s.router)); err != nil { //nolint:gosec // dev server without custom timeouts
+	if err := s.httpServer().ListenAndServe(); err != nil {
 		return fmt.Errorf("listen and serve: %w", err)
 	}
 
 	return nil
+}
+
+// httpServer limits how long a client can hold a connection without sending a complete request header.
+// It sets no ReadTimeout or WriteTimeout: they would cut off tea image uploads and slow AI answers.
+func (s *Server) httpServer() *http.Server {
+	originsOk := handlers.AllowedOrigins([]string{"*"})
+
+	return &http.Server{
+		Addr:              ":8080",
+		Handler:           handlers.CORS(originsOk)(s.router),
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
+	}
 }
 
 // InitV2Api configures GraphQL transports, cache, middlewares, and routes.
